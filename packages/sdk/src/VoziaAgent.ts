@@ -6,7 +6,7 @@
  */
 
 import { EventEmitter } from "./events"
-import { createSession, sendMessageStream } from "./transport"
+import { sendMessageStream } from "./transport"
 import type {
   VoziaConfig,
   Session,
@@ -65,18 +65,22 @@ export class VoziaAgent extends EventEmitter {
       baseUrl: config.baseUrl || DEFAULT_BASE_URL,
     }
 
-    // Auto-connect if no sessionId provided
-    if (!config.sessionId) {
-      this.connect()
-    } else {
-      // Resume existing session
+    // If sessionId provided, use it
+    if (config.sessionId) {
       this.session = {
         id: config.sessionId,
         agentId: config.agentId,
         createdAt: Date.now(),
       }
-      this.emitStatus("ready")
     }
+
+    // Ready immediately - session will be created on first message
+    // Use setTimeout to allow event listeners to be attached first
+    setTimeout(() => {
+      if (!this.destroyed) {
+        this.emitStatus("ready")
+      }
+    }, 0)
   }
 
   /**
@@ -106,17 +110,7 @@ export class VoziaAgent extends EventEmitter {
 
     // Queue message if one is in progress
     const sendMessage = async (): Promise<void> => {
-      // Wait for session to be ready
-      if (!this.session) {
-        await this.waitForSession()
-      }
-
-      if (!this.session) {
-        this.emitError("SESSION_ERROR", "Failed to create session")
-        return
-      }
-
-      // Emit user message
+      // Emit user message immediately
       const userMessage: Message = {
         id: `user_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
         role: "user",
@@ -134,7 +128,7 @@ export class VoziaAgent extends EventEmitter {
             baseUrl: this.config.baseUrl!,
             apiKey: this.config.apiKey,
             agentId: this.config.agentId,
-            sessionId: this.session.id,
+            sessionId: this.session?.id,
           },
           text,
           {
@@ -146,6 +140,16 @@ export class VoziaAgent extends EventEmitter {
               this.emitStatus("thinking", message)
             },
             onComplete: (msg) => {
+              // Update session if we received a new sessionId
+              if (msg.sessionId && (!this.session || this.session.id !== msg.sessionId)) {
+                this.session = {
+                  id: msg.sessionId,
+                  agentId: this.config.agentId,
+                  createdAt: Date.now(),
+                }
+                this.emit("session", this.session)
+              }
+
               const agentMessage: Message = {
                 id: msg.id,
                 role: "agent",
@@ -202,58 +206,7 @@ export class VoziaAgent extends EventEmitter {
    * Check if agent is ready to send messages
    */
   isReady(): boolean {
-    return !this.destroyed && this.session !== null
-  }
-
-  /**
-   * Connect to create a new session
-   */
-  private async connect(): Promise<void> {
-    if (this.destroyed) return
-
-    this.emitStatus("connecting")
-
-    try {
-      this.session = await createSession({
-        baseUrl: this.config.baseUrl!,
-        apiKey: this.config.apiKey,
-        agentId: this.config.agentId,
-      })
-
-      this.emit("session", this.session)
-      this.emitStatus("ready")
-    } catch (err) {
-      const error = err as AgentError
-      this.emit("error", error)
-      this.emitStatus("error", error.message)
-    }
-  }
-
-  /**
-   * Wait for session to be created
-   */
-  private waitForSession(): Promise<void> {
-    if (this.session) return Promise.resolve()
-
-    return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        reject(new Error("Session creation timeout"))
-      }, 10000)
-
-      const unsubSession = this.on("session", () => {
-        clearTimeout(timeout)
-        unsubSession()
-        unsubError()
-        resolve()
-      })
-
-      const unsubError = this.on("error", (err) => {
-        clearTimeout(timeout)
-        unsubSession()
-        unsubError()
-        reject(err)
-      })
-    })
+    return !this.destroyed
   }
 
   /**

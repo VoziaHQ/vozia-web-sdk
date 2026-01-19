@@ -22,7 +22,7 @@ interface TransportConfig {
 interface StreamCallbacks {
   onToken: (token: string) => void
   onThinking: (message: string) => void
-  onComplete: (message: { id: string; content: string }) => void
+  onComplete: (message: { id: string; content: string; sessionId?: string }) => void
   onError: (error: AgentError) => void
 }
 
@@ -121,30 +121,14 @@ function sleep(ms: number): Promise<void> {
 
 /**
  * Create a new chat session
+ * Uses the /api/chat endpoint which auto-creates sessions
  */
 export async function createSession(config: TransportConfig): Promise<Session> {
-  const url = `${config.baseUrl || DEFAULT_BASE_URL}/api/chat/sessions`
-
-  const response = await fetchWithRetry(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-API-Key": config.apiKey,
-    },
-    body: JSON.stringify({
-      agentId: config.agentId,
-    }),
-  })
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => "")
-    throw mapHttpError(response.status, text)
-  }
-
-  const data = await response.json()
-
+  // The /api/chat endpoint auto-creates sessions, so we just need to make
+  // a simple ping to establish the session. We'll get the sessionId back.
+  // For now, return a placeholder - actual session will be created on first message.
   return {
-    id: data.session?.id || data.id,
+    id: `pending_${Date.now()}`,
     agentId: config.agentId,
     createdAt: Date.now(),
   }
@@ -152,17 +136,15 @@ export async function createSession(config: TransportConfig): Promise<Session> {
 
 /**
  * Send a message and stream the response via SSE
+ * Uses /api/chat which handles session creation automatically
  */
 export async function sendMessageStream(
   config: TransportConfig,
   message: string,
   callbacks: StreamCallbacks
 ): Promise<void> {
-  if (!config.sessionId) {
-    throw createError("SESSION_ERROR", "No active session")
-  }
-
-  const url = `${config.baseUrl || DEFAULT_BASE_URL}/api/agents/${config.agentId}/sessions/${config.sessionId}/message`
+  // Use the main /api/chat endpoint which auto-creates sessions
+  const url = `${config.baseUrl || DEFAULT_BASE_URL}/api/chat`
 
   try {
     const response = await fetch(url, {
@@ -173,14 +155,17 @@ export async function sendMessageStream(
         Accept: "text/event-stream",
       },
       body: JSON.stringify({
+        agentId: config.agentId,
         message,
+        sessionId: config.sessionId?.startsWith("pending_") ? undefined : config.sessionId,
         stream: true,
       }),
     })
 
     if (!response.ok) {
       const text = await response.text().catch(() => "")
-      callbacks.onError(mapHttpError(response.status, text))
+      console.error(`[Vozia] Chat request failed: ${response.status}`, text)
+      callbacks.onError(mapHttpError(response.status, text || `Request failed (${response.status})`))
       return
     }
 
@@ -195,6 +180,7 @@ export async function sendMessageStream(
     let buffer = ""
     let fullContent = ""
     let messageId = ""
+    let receivedSessionId: string | undefined
 
     while (true) {
       const { done, value } = await reader.read()
@@ -202,7 +188,11 @@ export async function sendMessageStream(
       if (done) {
         // Stream completed
         if (fullContent) {
-          callbacks.onComplete({ id: messageId || generateId(), content: fullContent })
+          callbacks.onComplete({
+            id: messageId || generateId(),
+            content: fullContent,
+            sessionId: receivedSessionId
+          })
         }
         break
       }
@@ -220,13 +210,22 @@ export async function sendMessageStream(
           // Handle [DONE] marker
           if (data === "[DONE]") {
             if (fullContent) {
-              callbacks.onComplete({ id: messageId || generateId(), content: fullContent })
+              callbacks.onComplete({
+                id: messageId || generateId(),
+                content: fullContent,
+                sessionId: receivedSessionId
+              })
             }
             return
           }
 
           try {
             const parsed = JSON.parse(data)
+
+            // Capture sessionId from response
+            if (parsed.sessionId) {
+              receivedSessionId = parsed.sessionId
+            }
 
             // Handle different event types
             if (parsed.type === "thinking" && parsed.message) {
@@ -240,6 +239,9 @@ export async function sendMessageStream(
             } else if (parsed.type === "complete") {
               messageId = parsed.id || messageId
               fullContent = parsed.content || fullContent
+              if (parsed.sessionId) {
+                receivedSessionId = parsed.sessionId
+              }
             } else if (parsed.type === "error") {
               callbacks.onError(createError("SERVER_ERROR", parsed.message || "Stream error"))
               return
@@ -261,6 +263,7 @@ export async function sendMessageStream(
     }
   } catch (err) {
     const error = err as Error
+    console.error("[Vozia] Stream error:", error)
     if (error.name === "AbortError") {
       callbacks.onError(createError("NETWORK_ERROR", "Request aborted"))
     } else {

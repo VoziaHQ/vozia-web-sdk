@@ -17,6 +17,7 @@ import type { Message, Status } from "@vozia/web-sdk"
 // Configuration (replace with your actual credentials or use .env)
 const API_KEY = import.meta.env.VITE_VOZIA_API_KEY || "pk_demo"
 const AGENT_ID = import.meta.env.VITE_VOZIA_AGENT_ID || "agent_demo"
+const BASE_URL = import.meta.env.VITE_VOZIA_BASE_URL || "http://192.168.1.151:8901"
 
 export default function App() {
   const [mode, setMode] = useState<"headless" | "widget">("headless")
@@ -89,6 +90,7 @@ function HeadlessExample() {
     const agent = new VoziaAgent({
       apiKey: API_KEY,
       agentId: AGENT_ID,
+      baseUrl: BASE_URL,
     })
     agentRef.current = agent
 
@@ -242,6 +244,7 @@ function WidgetExample() {
     const agent = new VoziaAgent({
       apiKey: API_KEY,
       agentId: AGENT_ID,
+      baseUrl: BASE_URL,
     })
     agentRef.current = agent
 
