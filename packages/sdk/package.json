@@ -1,0 +1,45 @@
+{
+  "name": "@vozia/web-sdk",
+  "version": "0.1.0",
+  "description": "Vozia AI Agent SDK for Web",
+  "type": "module",
+  "main": "dist/index.cjs",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "clean": "rm -rf dist",
+    "lint": "tsc --noEmit",
+    "prepublishOnly": "pnpm build"
+  },
+  "devDependencies": {
+    "tsup": "^8.0.1",
+    "typescript": "^5.3.3"
+  },
+  "keywords": [
+    "vozia",
+    "ai",
+    "agent",
+    "chat",
+    "sdk",
+    "widget"
+  ],
+  "author": "Vozia",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vozia/vozia-web-sdk.git"
+  }
+}

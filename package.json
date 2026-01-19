@@ -1,0 +1,17 @@
+{
+  "name": "vozia-web-sdk",
+  "private": true,
+  "scripts": {
+    "build": "pnpm --filter @vozia/web-sdk build",
+    "dev": "pnpm --filter react-vite-example dev",
+    "lint": "pnpm -r lint",
+    "clean": "pnpm -r clean"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3"
+  },
+  "engines": {
+    "node": ">=18",
+    "pnpm": ">=8"
+  }
+}
